@@ -1,0 +1,18 @@
+name: Build DexClip
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Crea il DMG
+        run: |
+          chmod +x build.sh make_dmg.sh
+          ./make_dmg.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DexClip-dmg
+          path: DexClip.dmg
