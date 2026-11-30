@@ -3,16 +3,39 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
+  release:
+    types: [published]
+permissions:
+  contents: write
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-14
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - name: Crea il DMG
+      - name: Compila app
+        timeout-minutes: 10
         run: |
-          chmod +x build.sh make_dmg.sh
-          ./make_dmg.sh
+          chmod +x build.sh
+          ./build.sh
+      - name: Crea DMG
+        timeout-minutes: 10
+        run: |
+          mkdir dmg_staging
+          cp -R DexClip.app dmg_staging/
+          ln -s /Applications dmg_staging/Applications
+          for i in 1 2 3; do
+            hdiutil create -volname DexClip -srcfolder dmg_staging -ov -format UDZO DexClip.dmg && break
+            sleep 5
+          done
+          ls -la DexClip.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: DexClip-dmg
           path: DexClip.dmg
+          if-no-files-found: error
+      - name: Allega il DMG alla release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.event.release.tag_name }}" DexClip.dmg --clobber
