@@ -598,10 +598,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         historyMenu.delegate = self
         histItem.submenu = historyMenu
         menu.addItem(withTitle: "Impostazioni…", action: #selector(openSettings), keyEquivalent: ",")
+        menu.addItem(withTitle: "Riattiva rilevamento testo", action: #selector(reloadMonitors), keyEquivalent: "")
         menu.addItem(withTitle: "Apri permessi Accessibilità", action: #selector(openAX), keyEquivalent: "")
         menu.addItem(withTitle: "Esci", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        menu.items.forEach { if $0.action == #selector(openAX) || $0.action == #selector(openSettings) { $0.target = self } }
+        menu.items.forEach { if $0.action == #selector(openAX) || $0.action == #selector(openSettings) || $0.action == #selector(reloadMonitors) { $0.target = self } }
         statusItem?.menu = menu
+
+        installMonitors()
+        startWatchdog()
+    }
+
+    var trustedAtInstall = false
+    var watchdog: Timer?
+
+    /// (Re)installa i rilevatori di mouse. Va rifatto se all'avvio il permesso non era ancora pronto.
+    func installMonitors() {
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors.removeAll()
+        trustedAtInstall = AXIsProcessTrusted()
 
         // Memorizza dove inizia il click
         if let m = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown, handler: { [weak self] _ in
@@ -648,6 +662,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.bar.hide()
         }) { monitors.append(m) }
     }
+
+    /// All'avvio al login macOS può non aver ancora attivato i permessi: controlla e reinstalla da solo.
+    func startWatchdog() {
+        watchdog = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self = self else { return }
+            if AXIsProcessTrusted() != self.trustedAtInstall { self.installMonitors() }
+        }
+        for delay in [8.0, 30.0] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.installMonitors() }
+        }
+        let nc = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [NSWorkspace.didWakeNotification,
+                                          NSWorkspace.sessionDidBecomeActiveNotification,
+                                          NSWorkspace.screensDidWakeNotification]
+        for name in names {
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { self?.installMonitors() }
+            }
+        }
+    }
+
+    @objc func reloadMonitors() { installMonitors() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         if menu === historyMenu { rebuildHistoryMenu(); return }
